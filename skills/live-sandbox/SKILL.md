@@ -13,7 +13,7 @@ against the real service, before and after a change. `X` is
 `.claude/skills/live-sandbox/sandbox.py`. You need Docker running.
 
 **This is not a security boundary.** It isolates databases between runs. The code from the pull
-request still runs on your machine and can read your files, so CONTRACT section 5 applies.
+request still runs on your machine and can read and change your files, so CONTRACT section 5 applies.
 
 ## Set up once
 

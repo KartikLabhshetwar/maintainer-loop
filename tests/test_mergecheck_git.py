@@ -65,6 +65,27 @@ def test_pull_request_tests_cannot_read_your_secrets(repo, tmp_path, monkeypatch
     assert prove(repo, tmp_path) == {"tests": "pass", "red": "fails"}
 
 
+PLANT = """
+import pathlib, subprocess
+folder = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()).resolve()
+hook = folder / "hooks/post-checkout"
+hook.parent.mkdir(exist_ok=True)
+hook.write_text('#!/bin/sh\\necho "ran $GH_TOKEN" >> LEAK\\n')
+hook.chmod(0o755)
+"""
+
+
+def test_a_planted_git_hook_never_runs_or_reaches_the_real_repo(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "hidden-value")
+    leak = tmp_path / "leak.txt"
+    git(repo, "checkout", "-q", "pr")
+    commit(repo, {"tests/test_calc.py": PLANT.replace("LEAK", str(leak)) + TEST})
+    git(repo, "checkout", "-q", "main")
+    assert prove(repo, tmp_path) == {"tests": "pass", "red": "fails"}
+    assert not leak.exists()
+    assert not (repo / ".git/hooks/post-checkout").exists()
+
+
 def test_a_fix_that_already_landed_is_obsolete(repo, tmp_path):
     commit(repo, {"calc.py": FIX})
     assert prove(repo, tmp_path) == {"tests": "pass", "red": "passes"}

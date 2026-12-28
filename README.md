@@ -97,7 +97,7 @@ success. The mock could not see it, and neither could Chroma.
 ## Before you run it
 
 - **It runs code from pull requests.** That code does not get your environment variables unless you
-  name them in `pass_env`, but it can still read your files. Use a container or a machine with no credentials, or make the
+  name them in `pass_env`, but it can still read and change your files. Use a container or a machine with no credentials, or make the
   lane's `run` command start one. The live sandbox does not protect you from this.
 - **The deny rules match command shapes.** They stop accidents, not a determined workaround. Use a
   token without merge rights if you can.

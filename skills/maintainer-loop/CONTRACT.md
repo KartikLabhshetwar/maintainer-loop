@@ -70,7 +70,8 @@ An approval belongs to one commit. New commits void it.
 - Every agent removes its worktree when it ends, including when it fails.
 
 **Tests from a pull request are untrusted code.** `mergecheck.py` runs them without your environment
-variables, except the ones a lane names in `pass_env`. They can still read your files. Use a container or a
+variables, except the ones a lane names in `pass_env`, in a separate clone so they do not share your
+`.git`. They can still read and change your files. Use a container or a
 throwaway machine with no credentials, or point the lane's `run` command at one. `live-sandbox`
 does not change this: it isolates the databases, and the code still runs on your machine.
 

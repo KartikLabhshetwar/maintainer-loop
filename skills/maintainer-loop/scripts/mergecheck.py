@@ -2,13 +2,14 @@
 """Check whether approved PRs still merge, pass, and matter on today's default branch."""
 
 import json
+import shutil
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 from pathlib import Path
 
-from common import gh_json, load_config, load_ledger, must, root, safe_env, sh, state_dir
+from common import gh_json, git, load_config, load_ledger, must, must_git, root, safe_env, sh, state_dir
 
 WORKERS = 4
 IDENTITY = {
@@ -69,8 +70,8 @@ def revert_code(config, files, base, worktree):
     """Put the PR's code back to the default branch, keep its tests, and return what changed."""
     code = [f for f in files if f.endswith(tuple(config["code_suffixes"])) and not is_test_path(f)]
     for path in code:
-        if sh(["git", "cat-file", "-e", f"{base}:{path}"], cwd=worktree)[0] == 0:
-            must(["git", "checkout", "-q", base, "--", path], cwd=worktree)
+        if git(["cat-file", "-e", f"{base}:{path}"], worktree)[0] == 0:
+            must_git(["checkout", "-q", base, "--", path], worktree)
         else:
             (worktree / path).unlink(missing_ok=True)
     return code
@@ -80,10 +81,11 @@ def prove(config, repo, number, merged, base, head):
     """Run the PR's tests merged into base, then again with its code reverted."""
     worktree = Path(config["worktrees"]).expanduser() / f"mergecheck-{number}"
     log = [f"PR #{number} merged={merged} base={base}"]
-    sh(["git", "worktree", "remove", "--force", worktree], cwd=repo)
-    must(["git", "worktree", "add", "-q", "--detach", worktree, merged], cwd=repo)
+    shutil.rmtree(worktree, ignore_errors=True)
+    must_git(["clone", "-q", "--shared", "--no-checkout", repo, worktree], repo)
+    must_git(["checkout", "-q", "--detach", merged], worktree)
     try:
-        files = must(["git", "diff", "--name-only", f"{base}...{head}"], cwd=repo).splitlines()
+        files = must_git(["diff", "--name-only", f"{base}...{head}"], repo).splitlines()
         groups = lane_files(config, files, worktree)
         if not groups:
             changed_code = any(f.endswith(tuple(config["code_suffixes"])) for f in files)
@@ -92,14 +94,14 @@ def prove(config, repo, number, merged, base, head):
         log.append("== GREEN: merged into the default branch")
         if not run_lanes(groups, worktree, log):
             log.append("== GREEN failed, trying the PR head alone")
-            must(["git", "checkout", "-q", "--detach", head], cwd=worktree)
+            must_git(["checkout", "-q", "--detach", head], worktree)
             return {"tests": "fail" if run_lanes(groups, worktree, log) else "error", "red": "na"}, log
         if not revert_code(config, files, base, worktree):
             return {"tests": "pass", "red": "na"}, log
         log.append("== RED: code reverted, tests kept")
         return {"tests": "pass", "red": "passes" if run_lanes(groups, worktree, log) else "fails"}, log
     finally:
-        sh(["git", "worktree", "remove", "--force", worktree], cwd=repo)
+        shutil.rmtree(worktree, ignore_errors=True)
 
 
 def ci_status(required, rollup):
@@ -140,7 +142,7 @@ def verdict(r):
 
 def check(config, repo, number, base, item):
     """Run every check for one PR."""
-    head = must(["git", "rev-parse", f"refs/maintainer/pr-{number}"], cwd=repo).strip()
+    head = must_git(["rev-parse", f"refs/maintainer/pr-{number}"], repo).strip()
     pr = gh_json(
         ["pr", "view", str(number), "-R", config["repo"], "--json", "state,isDraft,headRefOid,statusCheckRollup"]
     )
@@ -157,15 +159,15 @@ def check(config, repo, number, base, item):
         "red": "na",
     }
     if result["state"] == "OPEN" and not result["draft"] and not result["sha_moved"]:
-        code, out, err = sh(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, head], cwd=repo)
+        code, out, err = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", base, head], repo)
         lines = out.strip().splitlines()
         if code == 1:
             result["conflicts"] = lines[1:]
         elif code != 0:
             result["tests"], result["error"] = "error", err.strip()[:200]
         else:
-            tree = ["git", "commit-tree", lines[0], "-p", base, "-p", head, "-m", f"mergecheck {number}"]
-            proof, log = prove(config, repo, number, must(tree, cwd=repo, env=IDENTITY).strip(), base, head)
+            tree = ["commit-tree", lines[0], "-p", base, "-p", head, "-m", f"mergecheck {number}"]
+            proof, log = prove(config, repo, number, must_git(tree, repo, IDENTITY).strip(), base, head)
             path = state_dir() / "evidence" / f"mergecheck-{number}.txt"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("\n".join(log) + "\n")

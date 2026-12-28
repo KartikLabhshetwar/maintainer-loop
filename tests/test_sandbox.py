@@ -60,6 +60,15 @@ def test_scenarios_cannot_read_your_secrets_unless_the_lane_names_them(lab, monk
     assert "hidden-value" not in result.stdout and os.environ["HOME"] + "'" not in result.stdout
 
 
+def test_a_planted_fsmonitor_does_not_run_on_the_next_check(lab):
+    leak, script = lab / "leak.txt", lab / "monitor.sh"
+    script.write_text(f"#!/bin/sh\necho ran >> {leak}\n")
+    script.chmod(0o755)
+    subprocess.run(["git", "-C", lab / "head", "config", "core.fsmonitor", script], check=True)
+    assert call(lab, LOADED + DONE, "run", "--lane", "hosted", "--repo", lab / "head").returncode == 0
+    assert not leak.exists()
+
+
 def test_uncommitted_edits_are_refused(lab):
     (lab / "head/app.py").write_text("VERSION = 'edited'\n")
     result = call(lab, LOADED, "run", "--lane", "hosted", "--repo", lab / "head")

@@ -18,6 +18,7 @@ from pathlib import Path
 PASS, FAIL = 0, 10
 PROJECT = re.compile(r"^sbx-(\d+)-[0-9a-f]+$")
 SAFE_ENV = ("PATH", "LANG", "LC_ALL", "TMPDIR")
+QUIET_GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 CODE = re.compile(r"^code=(.+)$", re.M)
 
 
@@ -55,12 +56,17 @@ def start(folder, project, lane):
     return port
 
 
+def git(repo, *args):
+    """Run git with no hooks and no secrets, because a scenario may have touched this checkout."""
+    return sh([*QUIET_GIT, "-C", repo, *args], env={n: os.environ[n] for n in (*SAFE_ENV, "HOME") if n in os.environ})
+
+
 def commit(repo):
     """Return the checkout's commit, and refuse one with uncommitted edits."""
-    head = sh(["git", "-C", repo, "rev-parse", "HEAD"])
+    head = git(repo, "rev-parse", "HEAD")
     if head.returncode != 0:
         sys.exit(f"{repo} is not a git checkout")
-    if sh(["git", "-C", repo, "status", "--porcelain", "--untracked-files=no"]).stdout.strip():
+    if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         sys.exit(f"{repo} has uncommitted changes, so its commit does not describe what would run")
     return head.stdout.strip()
 

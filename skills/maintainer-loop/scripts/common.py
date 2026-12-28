@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 SAFE_ENV = ("PATH", "LANG", "LC_ALL", "TMPDIR")
+QUIET_GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 
 
 def safe_env(names=()):
@@ -30,6 +31,19 @@ def sh(args, cwd=None, env=None, timeout=600, inherit=True):
         return 124, "", f"timed out after {timeout}s"
     except FileNotFoundError as error:
         return 127, "", str(error)
+
+
+def git(args, cwd, env=None):
+    """Run git with no hooks and no secrets, for repositories untrusted code may have touched."""
+    return sh([*QUIET_GIT, *args], cwd=cwd, env={**safe_env(["HOME"]), **(env or {})}, inherit=False)
+
+
+def must_git(args, cwd, env=None):
+    """Run git as above and return stdout, or exit with its error."""
+    code, out, err = git(args, cwd, env)
+    if code != 0:
+        sys.exit(f"git {' '.join(map(str, args[:3]))} failed: {(err or out).strip()[:500]}")
+    return out
 
 
 def must(args, **kwargs):
