@@ -3,11 +3,12 @@
 
 import json
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 from pathlib import Path
 
-from common import gh_json, load_config, load_ledger, must, root, sh, state_dir
+from common import gh_json, load_config, load_ledger, must, root, safe_env, sh, state_dir
 
 WORKERS = 4
 IDENTITY = {
@@ -47,7 +48,9 @@ def run_lanes(groups, worktree, log):
         relative = [str((worktree / f).relative_to(cwd)) for f in files]
         command = [part for arg in lane["run"] for part in (relative if arg == "{files}" else [arg])]
         env = {key: value.replace("{worktree}", str(worktree)) for key, value in lane.get("env", {}).items()}
-        code, out, err = sh(command, cwd=cwd, env=env)
+        with tempfile.TemporaryDirectory() as home:
+            env = {"HOME": home, **safe_env(lane.get("pass_env", [])), **env}
+            code, out, err = sh(command, cwd=cwd, env=env, inherit=False)
         log.append(f"$ {lane['name']} exit={code} {' '.join(files)}\n{(out + err)[-3000:]}")
         passed = passed and code == 0
     return passed

@@ -3,6 +3,7 @@
 import os
 import sys
 
+TOKEN = os.environ.pop("SANDBOX_TOKEN")
 sys.path.insert(0, os.environ["SANDBOX_REPO"])
 
 import store
@@ -20,4 +21,5 @@ notes.add("ben", 3)
 answer = notes.delete_all("ana")
 left = backend.count() - 3
 print(f'delete_all said "{answer}", {left} of 25 rows left')
+print(f"done={TOKEN}")
 sys.exit(FAIL if left else 0)

@@ -13,7 +13,7 @@ against the real service, before and after a change. `X` is
 `.claude/skills/live-sandbox/sandbox.py`. You need Docker running.
 
 **This is not a security boundary.** It isolates databases between runs. The code from the pull
-request still runs on your machine, so CONTRACT section 5 applies.
+request still runs on your machine and can read your files, so CONTRACT section 5 applies.
 
 ## Set up once
 
@@ -25,16 +25,23 @@ A lane is one backend. In `sandbox.json`, name its compose service, the port ins
 and a `ready` URL if it speaks HTTP. For anything else, add a `healthcheck` to the service. For a
 hosted API there is nothing to start, so leave out `service`.
 
+Scenarios do not inherit your environment. They get `PATH`, the locale, and an empty `HOME`. If a
+lane needs a key, name it: `"pass_env": ["TEST_API_KEY"]`. The pull request can read it, so use a
+throwaway one.
+
 ## Write a scenario
 
 It is a script in any language listed under `runners`. It gets `SANDBOX_LANE`, `SANDBOX_PORT`,
-`SANDBOX_NAMESPACE`, and `SANDBOX_REPO`, the checkout under test.
+`SANDBOX_NAMESPACE`, `SANDBOX_TOKEN`, and `SANDBOX_REPO`, the checkout under test.
 
-1. Load the code from `SANDBOX_REPO` and print `code=<path of the module you loaded>`. Without
+1. Read `SANDBOX_TOKEN` and remove it from the environment before you load anything.
+2. Load the code from `SANDBOX_REPO` and print `code=<path of the module you loaded>`. Without
    that line, or with a path outside the checkout, the run is an `ERROR`.
-2. Put realistic rows in first, for two users. Almost anything passes on an empty store, and a
+3. Put realistic rows in first, for two users. Almost anything passes on an empty store, and a
    leak between users cannot show up with one.
-3. Exit `0` if the behavior is right and `10` if the bug happened. Any other code is an `ERROR`,
+4. Print `done=<token>` as the last line, after the check. Without it, code that exits early would
+   look like a pass.
+5. Exit `0` if the behavior is right and `10` if the bug happened. Any other code is an `ERROR`,
    so a broken script never counts as a reproduced bug.
 
 One finding per file. With two, the first failure hides the second. Keep the ones that proved
@@ -58,6 +65,9 @@ PROVEN .maintainer/evidence/pr-198-sandbox.json
 `PROVEN` means at least one lane failed before, every lane passed after, and nothing broke. The
 record holds both commits. `post_review.py` reads it and refuses an `LGTM` if it is not proven, is
 for an older commit, or misses a backend that `live_paths` asks for.
+
+A record is evidence, not a defense. The scenario and the code share a process, so a hostile pull
+request could fake a result. Read the diff before you trust it.
 
 If nothing fails before the change, you have not reproduced the bug. Fix the scenario or say so. A
 refactor has no failure to show, so run it and write `Live: SKIPPED refactor, <lanes> pass on both

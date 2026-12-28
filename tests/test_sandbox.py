@@ -6,7 +6,8 @@ import sys
 import pytest
 import sandbox
 
-LOADED = "import os; print('code=' + os.environ['SANDBOX_REPO'] + '/app.py')\n"
+LOADED = "import os, sys; print('code=' + os.environ['SANDBOX_REPO'] + '/app.py')\n"
+DONE = "print('done=' + os.environ['SANDBOX_TOKEN'])\n"
 
 
 @pytest.fixture
@@ -34,16 +35,29 @@ def call(lab, body, *args):
 @pytest.mark.parametrize(
     "body, code, want",
     [
-        (LOADED, 0, "PASS"),
-        (LOADED + "raise SystemExit(10)", 10, "FAIL"),
+        (LOADED + DONE, 0, "PASS"),
+        (LOADED + DONE + "sys.exit(10)", 10, "FAIL"),
+        (LOADED + "sys.exit(0)\n" + DONE, 1, "ended before its check"),
+        (LOADED + "print('done=guess')", 1, "ended before its check"),
         (LOADED + "raise ValueError('broken')", 1, "not a reproduced bug"),
-        ("raise SystemExit(10)", 1, "nothing shows which code ran"),
-        ("print('code=/usr/lib/python3/app.py')", 1, "which is not in"),
+        ("import os\n" + DONE + "raise SystemExit(10)", 1, "nothing shows which code ran"),
+        ("import os; print('code=/usr/lib/python3/app.py')\n" + DONE, 1, "which is not in"),
     ],
 )
 def test_verdicts(lab, body, code, want):
     result = call(lab, body, "run", "--lane", "hosted", "--repo", lab / "head")
     assert (result.returncode, want in result.stdout) == (code, True), result.stdout + result.stderr
+
+
+def test_scenarios_cannot_read_your_secrets_unless_the_lane_names_them(lab, monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "hidden-value")
+    monkeypatch.setenv("TEST_KEY", "shared-value")
+    config = json.loads((lab / "sandbox/sandbox.json").read_text())
+    config["lanes"]["hosted"] = {"pass_env": ["TEST_KEY"]}
+    (lab / "sandbox/sandbox.json").write_text(json.dumps(config))
+    result = call(lab, LOADED + "print(dict(os.environ))\n" + DONE, "run", "--lane", "hosted", "--repo", lab / "head")
+    assert result.returncode == 0 and "shared-value" in result.stdout
+    assert "hidden-value" not in result.stdout and os.environ["HOME"] + "'" not in result.stdout
 
 
 def test_uncommitted_edits_are_refused(lab):
@@ -52,7 +66,7 @@ def test_uncommitted_edits_are_refused(lab):
     assert "uncommitted changes" in result.stderr
 
 
-ON_BASE = LOADED + "import sys; bad = 'base' in open(os.environ['SANDBOX_REPO'] + '/app.py').read()\n"
+ON_BASE = LOADED + "import sys; bad = 'base' in open(os.environ['SANDBOX_REPO'] + '/app.py').read()\n" + DONE
 
 
 @pytest.mark.parametrize(

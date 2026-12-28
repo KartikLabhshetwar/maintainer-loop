@@ -92,11 +92,12 @@ success. The mock could not see it, and neither could Chroma.
   removed when the run ends.
 - **Only the backend you ask for starts.** Add yours in `docker-compose.yml` and `sandbox.json`.
 - **Scenarios can be in any language.** The contract is a few environment variables and an exit code.
-- **It isolates data, not code.** It is not a security boundary.
+- **It isolates data, not code.** It is not a security boundary, and a hostile PR could fake a pass.
 
 ## Before you run it
 
-- **It runs code from pull requests.** Use a container or a machine with no credentials, or make the
+- **It runs code from pull requests.** That code does not get your environment variables unless you
+  name them in `pass_env`, but it can still read your files. Use a container or a machine with no credentials, or make the
   lane's `run` command start one. The live sandbox does not protect you from this.
 - **The deny rules match command shapes.** They stop accidents, not a determined workaround. Use a
   token without merge rights if you can.

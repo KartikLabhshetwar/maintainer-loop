@@ -57,6 +57,14 @@ def test_a_real_fix_passes_merged_and_fails_reverted(repo, tmp_path):
     assert len(git(repo, "worktree", "list").splitlines()) == 1
 
 
+def test_pull_request_tests_cannot_read_your_secrets(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "hidden-value")
+    git(repo, "checkout", "-q", "pr")
+    commit(repo, {"tests/test_calc.py": TEST + "import os\nassert 'GH_TOKEN' not in os.environ\n"})
+    git(repo, "checkout", "-q", "main")
+    assert prove(repo, tmp_path) == {"tests": "pass", "red": "fails"}
+
+
 def test_a_fix_that_already_landed_is_obsolete(repo, tmp_path):
     commit(repo, {"calc.py": FIX})
     assert prove(repo, tmp_path) == {"tests": "pass", "red": "passes"}

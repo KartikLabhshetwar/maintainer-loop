@@ -6,14 +6,21 @@ import subprocess
 import sys
 from pathlib import Path
 
+SAFE_ENV = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 
-def sh(args, cwd=None, env=None, timeout=600):
+
+def safe_env(names=()):
+    """Return the few variables untrusted code may see, plus the ones named."""
+    return {name: os.environ[name] for name in (*SAFE_ENV, *names) if name in os.environ}
+
+
+def sh(args, cwd=None, env=None, timeout=600, inherit=True):
     """Run a command and return (returncode, stdout, stderr)."""
     try:
         done = subprocess.run(
             [str(a) for a in args],
             cwd=cwd,
-            env={**os.environ, **(env or {})},
+            env={**(os.environ if inherit else {}), **(env or {})},
             capture_output=True,
             text=True,
             timeout=timeout,

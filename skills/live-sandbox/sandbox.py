@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -16,6 +17,7 @@ from pathlib import Path
 
 PASS, FAIL = 0, 10
 PROJECT = re.compile(r"^sbx-(\d+)-[0-9a-f]+$")
+SAFE_ENV = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 CODE = re.compile(r"^code=(.+)$", re.M)
 
 
@@ -63,10 +65,12 @@ def commit(repo):
     return head.stdout.strip()
 
 
-def judge(code, output, repo):
-    """Turn an exit code into a verdict, and reject a run that cannot show which code it tested."""
+def judge(code, output, repo, token):
+    """Turn an exit code into a verdict, and reject a run that ended early or hides which code it tested."""
     if code not in (PASS, FAIL):
         return "ERROR", f"exit {code}: the scenario broke, which is not a reproduced bug"
+    if not output.rstrip().endswith(f"done={token}"):
+        return "ERROR", "the last line is not done=<SANDBOX_TOKEN>, so the scenario ended before its check"
     loaded = CODE.findall(output)
     if not loaded:
         return "ERROR", "the scenario printed no code=<path> line, so nothing shows which code ran"
@@ -80,20 +84,23 @@ def run(folder, config, scenario, lane_name, repo, keep=False):
     """Run one scenario on one lane, and always remove its containers."""
     lane, repo = config["lanes"][lane_name], Path(repo).resolve()
     sha, project = commit(repo), f"sbx-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    started, output = time.monotonic(), ""
+    started, output, token = time.monotonic(), "", uuid.uuid4().hex
     try:
         port = start(folder, project, lane) if lane.get("service") else ""
         env = {
-            **os.environ,
+            **{name: os.environ[name] for name in (*SAFE_ENV, *lane.get("pass_env", [])) if name in os.environ},
             "SANDBOX_LANE": lane_name,
             "SANDBOX_PORT": port,
             "SANDBOX_NAMESPACE": project.replace("-", "_"),
             "SANDBOX_REPO": str(repo),
+            "SANDBOX_TOKEN": token,
         }
         command = [part.format(scenario=scenario) for part in config["runners"][scenario.suffix]]
-        done = sh(command, env=env, cwd=repo, timeout=config.get("scenario_timeout", 600))
-        output = (done.stdout + done.stderr).strip()
-        verdict, why = judge(done.returncode, output, repo)
+        with tempfile.TemporaryDirectory() as home:
+            done = sh(command, env={"HOME": home, **env}, cwd=repo, timeout=config.get("scenario_timeout", 600))
+        output = (done.stderr + done.stdout).strip()
+        verdict, why = judge(done.returncode, output, repo, token)
+        output = output.replace(f"done={token}", "").rstrip()
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         verdict, why = "ERROR", str(error)
     finally:
