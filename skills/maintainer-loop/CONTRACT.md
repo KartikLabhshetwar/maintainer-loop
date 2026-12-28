@@ -1,6 +1,6 @@
 # Contract
 
-Rules shared by `maintainer-loop`, `issue-triage`, `pr-review`, and `bug-fix`.
+Rules shared by every skill in this repository.
 
 ## 1. What the loop may do
 
@@ -70,7 +70,8 @@ An approval belongs to one commit. New commits void it.
 - Every agent removes its worktree when it ends, including when it fails.
 
 **Tests from a pull request are untrusted code.** `mergecheck.py` runs them. Use a container or a
-throwaway machine with no credentials, or point the lane's `run` command at one.
+throwaway machine with no credentials, or point the lane's `run` command at one. `live-sandbox`
+does not change this: it isolates the databases, and the code still runs on your machine.
 
 ## 6. Writing in public
 

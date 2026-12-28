@@ -35,16 +35,16 @@ Paste all three outputs into the evidence file. If step 2 passes, the test does 
 or the default branch already fixed it. Then ask whether the test reproduces what the user reported
 or only checks that the new code was called.
 
-If the diff touches a path in `live_paths`, a mock is not enough. Run it against the real service
-and record it in the evidence file:
+If the diff touches a path in `live_paths`, a mock is not enough. Use
+[live-sandbox](../live-sandbox/SKILL.md) to run it on the real service at both commits, and name the
+record it wrote in the evidence file:
 
 ```
-Live: RAN postgres
-before: FAIL
-after: PASS
+Live: RAN .maintainer/evidence/pr-198-sandbox.json
 ```
 
-If you cannot, write `Live: SKIPPED <which backend and why>`.
+If you cannot, write `Live: SKIPPED <which backend and why>`. An `LGTM` needs a proven record. A
+`Changes requested` only needs the run.
 
 ## 4. Three reviewers
 

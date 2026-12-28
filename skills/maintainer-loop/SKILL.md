@@ -34,7 +34,8 @@ is ticked with its reason.
 1. **Preflight.** Exit if `.maintainer/stop` exists, if `gh auth status` does not show `login`
    from the config, or if `.maintainer/lock` is under 30 minutes old. Take the lock and refresh it
    at every phase. Below `min_free_gb` of free disk, skip everything that needs a worktree and say
-   so in the digest. Remove worktrees left behind by earlier cycles.
+   so in the digest. Remove worktrees left behind by earlier cycles, and run
+   `python3 .claude/skills/live-sandbox/sandbox.py clean` for containers.
 2. **Reconcile.** Recompute state from GitHub. Never trust counters in the ledger. An approved PR
    whose head moved loses its approval and goes to the front of the review queue.
 3. **Scan.** `python3 $S/scan.py`. On `TRUNCATED`, stop and rescan. Never work from a partial list.

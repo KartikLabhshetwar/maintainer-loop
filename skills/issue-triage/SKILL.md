@@ -17,7 +17,8 @@ thread acts on it. This is what makes it safe to run you twice.
 2. Trace the code path on the default branch. Reporters describe symptoms. Find the cause.
 3. For a bug, write a test that fails on the default branch. It must go through the public API with
    settings a user can set. No private helpers, no patched internals, no invented service
-   responses. Save the test and its output in `.maintainer/evidence/`.
+   responses. Save the test and its output in `.maintainer/evidence/`. If the bug is in
+   `live_paths`, write it as a [live-sandbox](../live-sandbox/SKILL.md) scenario.
 4. Search for the same root cause in older issues and in sibling code.
 5. Return exactly this:
 

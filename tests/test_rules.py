@@ -1,3 +1,5 @@
+import json
+
 import close
 import decide
 import mergecheck
@@ -69,7 +71,7 @@ def test_scan_reports_truncation():
 
 
 CONFIG = {
-    "login": "me", "live_paths": ["src/storage/"], "danger_paths": ["src/auth/"], "danger_labels": ["security"],
+    "login": "me", "live_paths": {"src/storage/": ["qdrant", "chroma"], "src/storage/chroma": ["chroma"]}, "danger_paths": ["src/auth/"], "danger_labels": ["security"],
     "disclosure": "AI assisted.",
 }
 PATCHES = {"src/a.py": "@@ -1,2 +1,2 @@\n keep\n-old\n+new"}
@@ -109,10 +111,50 @@ def test_bad_review_is_refused(kwargs, want):
     assert want in refusals(**kwargs)
 
 
-def test_live_run_needs_a_failure_before_the_fix():
-    patches = {"src/storage/a.py": "@@ -1 +1 @@\n+x"}
-    assert "before: FAIL" in refusals(patches=patches, evidence="Live: RAN postgres\nafter: PASS")
-    assert refusals(patches=patches, evidence="Live: RAN postgres\nbefore: FAIL\nafter: PASS") == ""
+STORAGE = {"src/storage/a.py": "@@ -1 +1 @@\n+x"}
+RED = {"body": "## Changes requested\nAI assisted."}
+
+
+def record(tmp_path, proven=True, sha="abc", lanes=("qdrant", "chroma"), verdict="PASS"):
+    path = tmp_path / "record.json"
+    path.write_text(json.dumps({"proven": proven, "after": [{"lane": n, "sha": sha, "verdict": verdict} for n in lanes]}))
+    return f"Live: RAN {path}"
+
+
+def test_a_proven_sandbox_record_allows_an_lgtm(tmp_path):
+    assert refusals(patches=STORAGE, evidence=record(tmp_path)) == ""
+
+
+def test_typing_that_it_ran_is_not_a_record():
+    assert "does not exist" in refusals(patches=STORAGE, evidence="Live: RAN qdrant\nbefore: FAIL\nafter: PASS")
+
+
+@pytest.mark.parametrize(
+    "change, want",
+    [
+        ({"proven": False}, "cannot be an LGTM"),
+        ({"sha": "old"}, "no sandbox run of abc on: chroma, qdrant"),
+        ({"lanes": ["qdrant"]}, "no sandbox run of abc on: chroma"),
+        ({"verdict": "ERROR"}, "no sandbox run of abc on: chroma, qdrant"),
+    ],
+)
+def test_weak_sandbox_records_are_refused(tmp_path, change, want):
+    assert want in refusals(patches=STORAGE, evidence=record(tmp_path, **change))
+
+
+def test_a_failed_sandbox_run_can_back_a_changes_requested_review(tmp_path):
+    evidence = record(tmp_path, proven=False, verdict="FAIL")
+    assert refusals(patches=STORAGE, review=RED, evidence=evidence) == ""
+
+
+def test_a_file_for_one_backend_only_needs_that_backend(tmp_path):
+    patches = {"src/storage/chroma.py": "@@ -1 +1 @@\n+x"}
+    assert refusals(patches=patches, evidence=record(tmp_path, lanes=["chroma"])) == ""
+
+
+def test_skipping_the_sandbox_needs_a_reason():
+    assert "names the backend" in refusals(patches=STORAGE, evidence="Live: SKIPPED no time")
+    assert refusals(patches=STORAGE, evidence="Live: SKIPPED the queue is hosted only, there is no local server") == ""
 
 
 ENTRY = {"comment": "Thanks", "added": "2026-01-02", "superseded_by": 9}

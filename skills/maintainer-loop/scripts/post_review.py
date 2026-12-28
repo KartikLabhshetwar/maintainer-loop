@@ -50,23 +50,45 @@ def anchor_problems(comments, patches):
     return found
 
 
-def live_problems(config, paths, evidence):
-    """Demand a live run, or a named reason, when the diff touches a live path."""
-    if not any(p.startswith(tuple(config["live_paths"])) for p in paths):
+def lanes_for(live_paths, paths):
+    """Return the backends this diff must run on, by the longest matching path."""
+    lanes = set()
+    for path in paths:
+        matches = [prefix for prefix in live_paths if path.startswith(prefix)]
+        lanes |= set(live_paths[max(matches, key=len)]) if matches else set()
+    return lanes
+
+
+def live_problems(config, paths, evidence, sha, lgtm):
+    """Demand sandbox records, or a named reason, when the diff touches a live path."""
+    lanes = lanes_for(config["live_paths"], paths)
+    if not lanes:
         return []
-    match = LIVE.search(evidence)
-    if not match:
-        return ["diff touches a live path but the evidence has no 'Live: RAN <backend>' or 'Live: SKIPPED <reason>'"]
-    if match.group(1) == "SKIPPED":
-        return [] if len(match.group(2)) >= 20 else ["Live: SKIPPED needs a reason that names the backend"]
-    missing = [line for line in ("before: FAIL", "after: PASS") if line not in evidence]
-    return [f"Live: RAN needs a '{line}' line from this run" for line in missing]
+    claims = LIVE.findall(evidence)
+    if not claims:
+        return [f"diff touches a live path, so the evidence needs 'Live: RAN <record.json>' for {', '.join(sorted(lanes))}, or 'Live: SKIPPED <reason>'"]
+    if all(kind == "SKIPPED" for kind, _ in claims):
+        return [] if all(len(reason) >= 20 for _, reason in claims) else ["Live: SKIPPED needs a reason that names the backend"]
+    found, ran = [], set()
+    for name in [value.strip() for kind, value in claims if kind == "RAN"]:
+        if not Path(name).is_file():
+            found.append(f"{name} does not exist: 'Live: RAN' names the file sandbox.py wrote")
+            continue
+        record = json.loads(Path(name).read_text())
+        ran |= {r["lane"] for r in record["after"] if r["sha"] == sha and r["verdict"] != "ERROR"}
+        if lgtm and not record["proven"]:
+            found.append(f"{name} is not proven, so this cannot be an LGTM")
+    if lanes - ran:
+        found.append(f"no sandbox run of {sha} on: {', '.join(sorted(lanes - ran))}")
+    return found
 
 
 def problems(config, pr, payload, patches, evidence):
     """List every reason this review must not be posted."""
     body, sha = payload.get("body", ""), payload.get("commit_id")
-    found = anchor_problems(payload.get("comments", []), patches) + live_problems(config, list(patches), evidence)
+    lgtm = bool(re.match(r"\W*LGTM", body, re.I))
+    found = anchor_problems(payload.get("comments", []), patches)
+    found += live_problems(config, list(patches), evidence, sha, lgtm)
     if payload.get("event") != "COMMENT":
         found.append("event must be COMMENT: only a human approves")
     if not body.strip():
@@ -81,7 +103,7 @@ def problems(config, pr, payload, patches, evidence):
     labels = {label for issue in pr["linked_labels"] for label in issue}
     danger = [p for p in patches if p.startswith(tuple(config["danger_paths"]))]
     danger += sorted(labels & set(config["danger_labels"]))
-    if danger and re.match(r"\W*LGTM", body, re.I):
+    if danger and lgtm:
         found.append(f"LGTM is not allowed here, a human decides: {', '.join(danger)}")
     return found
 

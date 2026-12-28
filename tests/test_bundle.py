@@ -26,6 +26,8 @@ def test_every_script_and_link_in_the_docs_exists():
         text = doc.read_text()
         for name in re.findall(r"`?\$S/(\w+\.py)", text):
             assert (SKILLS / "maintainer-loop/scripts" / name).exists(), (doc, name)
+        for name in re.findall(r"live-sandbox/(\w+\.py)", text):
+            assert (SKILLS / "live-sandbox" / name).exists(), (doc, name)
         for link in re.findall(r"\]\(([^)#]+\.md)\)", text):
             assert (doc.parent / link).exists(), (doc, link)
 

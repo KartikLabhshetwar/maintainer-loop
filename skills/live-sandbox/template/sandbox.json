@@ -1,0 +1,11 @@
+{
+  "scenario_timeout": 600,
+  "runners": {
+    ".py": ["python3", "{scenario}"],
+    ".ts": ["npx", "tsx", "{scenario}"]
+  },
+  "lanes": {
+    "qdrant": {"service": "qdrant", "port": 6333, "ready": "/readyz"},
+    "chroma": {"service": "chroma", "port": 8000, "ready": "/api/v2/heartbeat"}
+  }
+}

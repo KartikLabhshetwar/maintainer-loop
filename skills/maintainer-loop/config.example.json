@@ -24,7 +24,7 @@
     }
   ],
   "code_suffixes": [".py", ".ts", ".tsx", ".js"],
-  "live_paths": ["src/storage/"],
+  "live_paths": {"src/storage/": ["qdrant", "chroma"], "src/storage/qdrant": ["qdrant"]},
   "danger_paths": [".github/workflows/", "migrations/", "src/auth/"],
   "danger_labels": ["security"],
   "disclosure": "Reviewed with AI assistance. A maintainer makes the final call.",

@@ -14,7 +14,8 @@ Read [CONTRACT.md](../maintainer-loop/CONTRACT.md) sections 1, 3, 5, and 6 first
 2. **Find the cause.** If you have to choose between designs, stop. A human picks, you list the
    options.
 3. **Red.** In a new worktree, write the test and watch it fail. Save the output. If it passes, you
-   are testing the wrong thing.
+   are testing the wrong thing. For code in `live_paths`, commit the fix and prove it with
+   [live-sandbox](../live-sandbox/SKILL.md) as well.
 4. **Green.** Make the smallest change at the root cause. Save the output.
 5. **Cut.** Read your own diff and delete what the bug did not need.
 6. **Review.** A fresh agent reviews the diff with the correctness brief from `pr-review`.

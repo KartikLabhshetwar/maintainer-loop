@@ -1,4 +1,5 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "skills/maintainer-loop/scripts"))
+SKILLS = Path(__file__).parents[1] / "skills"
+sys.path[:0] = [str(SKILLS / "maintainer-loop/scripts"), str(SKILLS / "live-sandbox")]
