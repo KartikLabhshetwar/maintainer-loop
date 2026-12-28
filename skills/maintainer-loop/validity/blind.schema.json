@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "real", "reachable", "severity", "worth_it", "evidence", "why"],
+  "properties": {
+    "kind": {"type": "string", "enum": ["bug", "feature", "chore", "docs", "question"]},
+    "real": {"type": "string", "enum": ["yes", "no", "unsure"]},
+    "reachable": {"type": "string", "enum": ["yes", "no", "unsure"]},
+    "severity": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+    "worth_it": {"type": "string", "enum": ["yes", "no"]},
+    "evidence": {"type": "array", "items": {"type": "string"}},
+    "why": {"type": "string"}
+  }
+}

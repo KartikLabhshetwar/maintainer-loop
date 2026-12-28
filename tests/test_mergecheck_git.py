@@ -1,0 +1,78 @@
+import subprocess
+
+import mergecheck
+import pytest
+
+CONFIG = {
+    "code_suffixes": [".py"],
+    "lanes": [
+        {
+            "name": "python",
+            "match": ["tests/test_*.py"],
+            "cwd": ".",
+            "run": ["python3", "{files}"],
+            "env": {"PYTHONPATH": "{worktree}", "PYTHONDONTWRITEBYTECODE": "1"},
+        }
+    ],
+}
+BUG, FIX = "def add(a, b):\n    return a - b\n", "def add(a, b):\n    return a + b\n"
+TEST = "from calc import add\nassert add(1, 2) == 3\n"
+
+
+@pytest.fixture
+def repo(tmp_path):
+    path = tmp_path / "repo"
+    path.mkdir()
+    git(path, "init", "-q", "-b", "main")
+    git(path, "config", "user.email", "test@localhost")
+    git(path, "config", "user.name", "test")
+    commit(path, {"calc.py": BUG})
+    git(path, "checkout", "-q", "-b", "pr")
+    commit(path, {"calc.py": FIX, "tests/test_calc.py": TEST})
+    git(path, "checkout", "-q", "main")
+    return path
+
+
+def git(path, *args):
+    return subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(path, files):
+    for name, text in files.items():
+        (path / name).parent.mkdir(exist_ok=True)
+        (path / name).write_text(text)
+    git(path, "add", ".")
+    git(path, "commit", "-q", "-m", "change")
+
+
+def prove(repo, tmp_path):
+    tree = git(repo, "merge-tree", "--write-tree", "main", "pr")
+    base, head = git(repo, "rev-parse", "main"), git(repo, "rev-parse", "pr")
+    merged = git(repo, "commit-tree", tree, "-p", base, "-p", head, "-m", "merged")
+    return mergecheck.prove({**CONFIG, "worktrees": str(tmp_path / "wt")}, repo, 1, merged, base, head)[0]
+
+
+def test_a_real_fix_passes_merged_and_fails_reverted(repo, tmp_path):
+    assert prove(repo, tmp_path) == {"tests": "pass", "red": "fails"}
+    assert len(git(repo, "worktree", "list").splitlines()) == 1
+
+
+def test_a_fix_that_already_landed_is_obsolete(repo, tmp_path):
+    commit(repo, {"calc.py": FIX})
+    assert prove(repo, tmp_path) == {"tests": "pass", "red": "passes"}
+
+
+def test_a_break_on_main_is_told_apart_from_a_broken_pr(repo, tmp_path):
+    commit(repo, {"helper.py": "", "tests/conftest.py": ""})
+    git(repo, "checkout", "-q", "pr")
+    commit(repo, {"tests/test_calc.py": TEST + "import os\nassert not os.path.exists('helper.py')\n"})
+    git(repo, "checkout", "-q", "main")
+    assert prove(repo, tmp_path)["tests"] == "fail"
+
+
+def test_code_without_a_runnable_test_is_not_called_proven(repo, tmp_path):
+    git(repo, "checkout", "-q", "pr")
+    git(repo, "rm", "-q", "tests/test_calc.py")
+    git(repo, "commit", "-q", "-m", "drop test")
+    git(repo, "checkout", "-q", "main")
+    assert prove(repo, tmp_path)["tests"] == "missing"

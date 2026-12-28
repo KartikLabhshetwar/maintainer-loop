@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fair_test", "why"],
+  "properties": {
+    "fair_test": {"type": "string", "enum": ["yes", "no"]},
+    "why": {"type": "string"}
+  }
+}

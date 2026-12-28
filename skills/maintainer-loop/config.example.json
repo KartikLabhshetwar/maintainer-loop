@@ -1,0 +1,34 @@
+{
+  "repo": "owner/name",
+  "login": "your-github-login",
+  "default_branch": "main",
+  "worktrees": "~/.cache/maintainer-loop",
+  "min_free_gb": 10,
+  "required_checks": ["test", "lint"],
+  "lanes": [
+    {
+      "name": "python",
+      "match": ["tests/*test_*.py"],
+      "cwd": ".",
+      "run": ["python3", "-m", "pytest", "-q", "{files}"],
+      "env": {"PYTHONPATH": "{worktree}"},
+      "link": []
+    },
+    {
+      "name": "web",
+      "match": ["packages/web/*.test.ts"],
+      "cwd": "packages/web",
+      "run": ["node_modules/.bin/vitest", "run", "{files}"],
+      "env": {},
+      "link": ["node_modules"]
+    }
+  ],
+  "code_suffixes": [".py", ".ts", ".tsx", ".js"],
+  "live_paths": ["src/storage/"],
+  "danger_paths": [".github/workflows/", "migrations/", "src/auth/"],
+  "danger_labels": ["security"],
+  "disclosure": "Reviewed with AI assistance. A maintainer makes the final call.",
+  "auto_ship": {"max_lines": 80, "max_files": 3},
+  "budgets": {"reviews": 5, "triage": 5, "fixes": 1, "labels": 8},
+  "second_opinion": ["codex", "exec", "-s", "read-only", "--ephemeral"]
+}
