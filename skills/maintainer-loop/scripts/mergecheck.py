@@ -31,11 +31,11 @@ def is_test_path(path):
     )
 
 
-def lane_files(config, files, worktree):
+def lane_files(config, files):
     """Group the PR's test files by the lane that can run them."""
     groups = []
     for lane in config["lanes"]:
-        hits = [f for f in files if (worktree / f).is_file() and any(fnmatch(f, p) for p in lane["match"])]
+        hits = [f for f in files if any(fnmatch(f, p) for p in lane["match"])]
         if hits:
             groups.append((lane, hits))
     return groups
@@ -77,31 +77,37 @@ def revert_code(config, files, base, worktree):
     return code
 
 
-def prove(config, repo, number, merged, base, head):
-    """Run the PR's tests merged into base, then again with its code reverted."""
+def run_fresh(config, groups, repo, number, commit, log, revert=None):
+    """Run the lanes in a new clone, so git never touches a folder untrusted code ran in."""
     worktree = Path(config["worktrees"]).expanduser() / f"mergecheck-{number}"
-    log = [f"PR #{number} merged={merged} base={base}"]
     shutil.rmtree(worktree, ignore_errors=True)
-    must_git(["clone", "-q", "--shared", "--no-checkout", repo, worktree], repo)
-    must_git(["checkout", "-q", "--detach", merged], worktree)
     try:
-        files = must_git(["diff", "--name-only", f"{base}...{head}"], repo).splitlines()
-        groups = lane_files(config, files, worktree)
-        if not groups:
-            changed_code = any(f.endswith(tuple(config["code_suffixes"])) for f in files)
-            return {"tests": "missing" if changed_code else "none", "red": "na"}, log
+        must_git(["clone", "-q", "--shared", "--no-checkout", repo, worktree], repo)
+        must_git(["checkout", "-q", "--detach", commit], worktree)
+        if revert and not revert_code(config, *revert, worktree):
+            return None
         link_dependencies(groups, repo, worktree)
-        log.append("== GREEN: merged into the default branch")
-        if not run_lanes(groups, worktree, log):
-            log.append("== GREEN failed, trying the PR head alone")
-            must_git(["checkout", "-q", "--detach", head], worktree)
-            return {"tests": "fail" if run_lanes(groups, worktree, log) else "error", "red": "na"}, log
-        if not revert_code(config, files, base, worktree):
-            return {"tests": "pass", "red": "na"}, log
-        log.append("== RED: code reverted, tests kept")
-        return {"tests": "pass", "red": "passes" if run_lanes(groups, worktree, log) else "fails"}, log
+        return run_lanes(groups, worktree, log)
     finally:
         shutil.rmtree(worktree, ignore_errors=True)
+
+
+def prove(config, repo, number, merged, base, head):
+    """Run the PR's tests merged into base, then again with its code reverted."""
+    log = [f"PR #{number} merged={merged} base={base}"]
+    files = must_git(["diff", "--name-only", f"{base}...{head}"], repo).splitlines()
+    present = set(must_git(["ls-tree", "-r", "--name-only", merged], repo).splitlines())
+    groups = lane_files(config, [f for f in files if f in present])
+    if not groups:
+        changed_code = any(f.endswith(tuple(config["code_suffixes"])) for f in files)
+        return {"tests": "missing" if changed_code else "none", "red": "na"}, log
+    log.append("== GREEN: merged into the default branch")
+    if not run_fresh(config, groups, repo, number, merged, log):
+        log.append("== GREEN failed, trying the PR head alone")
+        return {"tests": "fail" if run_fresh(config, groups, repo, number, head, log) else "error", "red": "na"}, log
+    log.append("== RED: code reverted, tests kept")
+    red = run_fresh(config, groups, repo, number, merged, log, revert=(files, base))
+    return {"tests": "pass", "red": {None: "na", True: "passes", False: "fails"}[red]}, log
 
 
 def ci_status(required, rollup):

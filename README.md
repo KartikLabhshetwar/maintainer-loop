@@ -75,7 +75,7 @@ mocked unit test on main: 1 passed in 0.01s
 mocked unit test on fix: 1 passed in 0.00s
 
 lane=qdrant repo=.../main @ 8a070b30
-  code=.../main/store.py
+  code=.../repo/store.py
   delete_all said "deleted", 15 of 25 rows left
 FAIL (12.1s)
 ...
@@ -88,7 +88,7 @@ PROVEN record.json
 Qdrant returns 10 rows at a time unless you ask for more. The code deleted one page and reported
 success. The mock could not see it, and neither could Chroma.
 
-- **Each run gets its own containers and ports**, so parallel reviews never share data. They are
+- **Each run gets its own containers, ports, and copy of the code**, so parallel reviews never share data. They are
   removed when the run ends.
 - **Only the backend you ask for starts.** Add yours in `docker-compose.yml` and `sandbox.json`.
 - **Scenarios can be in any language.** The contract is a few environment variables and an exit code.

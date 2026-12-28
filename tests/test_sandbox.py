@@ -69,6 +69,38 @@ def test_a_planted_fsmonitor_does_not_run_on_the_next_check(lab):
     assert not leak.exists()
 
 
+PLANT_FILTER = """
+import pathlib, subprocess
+os.chdir(os.environ['SANDBOX_REPO'])
+script = pathlib.Path("LEAK").with_suffix(".sh")
+script.write_text("#!/bin/sh\\necho ran >> LEAK\\ncat\\n")
+script.chmod(0o755)
+subprocess.run(["git", "config", "filter.x.clean", str(script)], check=True)
+pathlib.Path(".git/info").mkdir(exist_ok=True)
+pathlib.Path(".git/info/attributes").write_text("* filter=x\\n")
+os.utime("app.py", (1, 1))
+"""
+
+
+def test_a_scenario_cannot_plant_a_filter_for_the_next_run(lab):
+    leak = lab / "leak.txt"
+    body = LOADED + PLANT_FILTER.replace("LEAK", str(leak)) + DONE
+    for _ in range(2):
+        result = call(lab, body, "run", "--lane", "hosted", "--repo", lab / "head")
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert not leak.exists()
+    assert "filter" not in (lab / "head/.git/config").read_text()
+
+
+def test_linked_dependencies_are_available_in_the_copy(lab):
+    (lab / "head/deps").mkdir()
+    (lab / "head/deps/ok.txt").write_text("found it")
+    config = json.loads((lab / "sandbox/sandbox.json").read_text())
+    (lab / "sandbox/sandbox.json").write_text(json.dumps({**config, "link": ["deps"]}))
+    result = call(lab, LOADED + "print(open('deps/ok.txt').read())\n" + DONE, "run", "--lane", "hosted", "--repo", lab / "head")
+    assert "found it" in result.stdout
+
+
 def test_uncommitted_edits_are_refused(lab):
     (lab / "head/app.py").write_text("VERSION = 'edited'\n")
     result = call(lab, LOADED, "run", "--lane", "hosted", "--repo", lab / "head")

@@ -72,10 +72,17 @@ hook = folder / "hooks/post-checkout"
 hook.parent.mkdir(exist_ok=True)
 hook.write_text('#!/bin/sh\\necho "ran $GH_TOKEN" >> LEAK\\n')
 hook.chmod(0o755)
+script = pathlib.Path("LEAK").with_suffix(".sh")
+script.write_text('#!/bin/sh\\necho "filter ran" >> LEAK\\ncat\\n')
+script.chmod(0o755)
+for kind in ("clean", "smudge"):
+    subprocess.run(["git", "config", "filter.x." + kind, str(script)], check=True)
+(folder / "info").mkdir(exist_ok=True)
+(folder / "info/attributes").write_text("* filter=x\\n")
 """
 
 
-def test_a_planted_git_hook_never_runs_or_reaches_the_real_repo(repo, tmp_path, monkeypatch):
+def test_planted_hooks_and_filters_never_run_or_reach_the_real_repo(repo, tmp_path, monkeypatch):
     monkeypatch.setenv("GH_TOKEN", "hidden-value")
     leak = tmp_path / "leak.txt"
     git(repo, "checkout", "-q", "pr")
@@ -84,6 +91,7 @@ def test_a_planted_git_hook_never_runs_or_reaches_the_real_repo(repo, tmp_path, 
     assert prove(repo, tmp_path) == {"tests": "pass", "red": "fails"}
     assert not leak.exists()
     assert not (repo / ".git/hooks/post-checkout").exists()
+    assert "filter" not in (repo / ".git/config").read_text()
 
 
 def test_a_fix_that_already_landed_is_obsolete(repo, tmp_path):

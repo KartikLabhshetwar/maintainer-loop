@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -57,8 +58,21 @@ def start(folder, project, lane):
 
 
 def git(repo, *args):
-    """Run git with no hooks and no secrets, because a scenario may have touched this checkout."""
+    """Run git with no hooks and no secrets, so a checkout cannot make it do anything else."""
     return sh([*QUIET_GIT, "-C", repo, *args], env={n: os.environ[n] for n in (*SAFE_ENV, "HOME") if n in os.environ})
+
+
+def fresh_copy(repo, sha, links, folder):
+    """Clone one commit, so git never touches a checkout untrusted code ran in."""
+    copy = Path(folder).resolve() / "repo"
+    for args in (["clone", "-q", "--shared", "--no-checkout", repo, copy], ["-C", copy, "checkout", "-q", "--detach", sha]):
+        done = git(repo, *args)
+        if done.returncode != 0:
+            raise RuntimeError(f"could not copy {repo}: {done.stderr.strip()[-300:]}")
+    for name in links:
+        if (repo / name).exists() and not (copy / name).exists():
+            (copy / name).symlink_to(repo / name)
+    return copy
 
 
 def commit(repo):
@@ -91,25 +105,28 @@ def run(folder, config, scenario, lane_name, repo, keep=False):
     lane, repo = config["lanes"][lane_name], Path(repo).resolve()
     sha, project = commit(repo), f"sbx-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     started, output, token = time.monotonic(), "", uuid.uuid4().hex
+    work = tempfile.mkdtemp(prefix="sbx-")
     try:
+        copy, home = fresh_copy(repo, sha, config.get("link", []), work), Path(work) / "home"
+        home.mkdir()
         port = start(folder, project, lane) if lane.get("service") else ""
         env = {
             **{name: os.environ[name] for name in (*SAFE_ENV, *lane.get("pass_env", [])) if name in os.environ},
             "SANDBOX_LANE": lane_name,
             "SANDBOX_PORT": port,
             "SANDBOX_NAMESPACE": project.replace("-", "_"),
-            "SANDBOX_REPO": str(repo),
+            "SANDBOX_REPO": str(copy),
             "SANDBOX_TOKEN": token,
         }
         command = [part.format(scenario=scenario) for part in config["runners"][scenario.suffix]]
-        with tempfile.TemporaryDirectory() as home:
-            done = sh(command, env={"HOME": home, **env}, cwd=repo, timeout=config.get("scenario_timeout", 600))
+        done = sh(command, env={"HOME": str(home), **env}, cwd=copy, timeout=config.get("scenario_timeout", 600))
         output = (done.stderr + done.stdout).strip()
-        verdict, why = judge(done.returncode, output, repo, token)
+        verdict, why = judge(done.returncode, output, copy, token)
         output = output.replace(f"done={token}", "").rstrip()
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         verdict, why = "ERROR", str(error)
     finally:
+        shutil.rmtree(work, ignore_errors=True)
         if lane.get("service") and not keep:
             compose(folder, project, "down", "-v", "--remove-orphans")
     print(f"lane={lane_name} repo={repo} @ {sha[:8]}")

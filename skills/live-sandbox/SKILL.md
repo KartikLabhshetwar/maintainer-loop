@@ -25,6 +25,9 @@ A lane is one backend. In `sandbox.json`, name its compose service, the port ins
 and a `ready` URL if it speaks HTTP. For anything else, add a `healthcheck` to the service. For a
 hosted API there is nothing to start, so leave out `service`.
 
+Each run uses a fresh clone of the commit, so anything git ignores is missing. To reuse installed
+dependencies, list them at the top level: `"link": ["node_modules"]`.
+
 Scenarios do not inherit your environment. They get `PATH`, the locale, and an empty `HOME`. If a
 lane needs a key, name it: `"pass_env": ["TEST_API_KEY"]`. The pull request can read it, so use a
 throwaway one.
